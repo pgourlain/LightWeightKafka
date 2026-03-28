@@ -1,0 +1,6 @@
+<Solution>
+  <Project Path="LightWeightKafka.Core/LightWeightKafka.Core.csproj" />
+  <Project Path="LightWeightKafka.SqlServer/LightWeightKafka.SqlServer.csproj" />
+  <Project Path="tests/LightWeightKafka.Core.Tests/LightWeightKafka.Core.Tests.csproj" />
+  <Project Path="tests/LightWeightKafka.SqlServer.Tests/LightWeightKafka.SqlServer.Tests.csproj" />
+</Solution>
