@@ -9,12 +9,15 @@ namespace SqlBus.Core.Abstractions
     {
         void Subscribe(string topicName);
         void UnSubscribe(string topicName);
+    }
 
+    public interface IMessageConsumer<TKey,TValue> : IMessageConsumer
+    {
         /// <summary>
         /// Returns the next available message from any subscribed topic/partition,
         /// or null if no messages are currently available. Caller should loop and back off on null.
         /// </summary>
-        Task<ConsumeResult<string>?> ConsumeAsync(CancellationToken cancellationToken = default);
+        Task<ConsumeResult<TKey, TValue>?> ConsumeAsync(CancellationToken cancellationToken = default);
 
         /// <summary>
         /// Advances the committed offset for a partition. Only moves forward.

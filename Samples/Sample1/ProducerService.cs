@@ -17,7 +17,7 @@ internal class ProducerService : BackgroundService
     {
         ProducerConfig config = new ProducerConfig
         {
-            BootstrapServers = configuration["KaffaCluster:BootstrapServers"],
+            BootstrapServers = configuration["KaffaCluster:BootstrapServers"]!,
             // Optional configuration properties can be set here
         };
 

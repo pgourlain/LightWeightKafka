@@ -33,6 +33,14 @@ namespace LightWeightKafka.Core
             };
         }
 
+
+        public static TValue? Deserialize<TValue>(byte[]? bytes)
+        {
+            if (bytes == null) return default(TValue);
+            var str = Encoding.UTF8.GetString(bytes);
+            return JsonSerializer.Deserialize<TValue>(str);
+        }
+
         static byte[]? SerializeToBytes<T>(T obj)
         {
             if (obj == null) return null;

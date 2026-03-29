@@ -9,7 +9,7 @@ namespace LightWeightKafka.SqlServer
 {
     internal class SqlConsumerBuilder : IConsumerBuilder
     {
-        public IMessageConsumer CreateConsumer(ConsumerConfig consumerConfig)
+        public IMessageConsumer<TKey, TValue> CreateConsumer<TKey, TValue>(ConsumerConfig consumerConfig)
         {
             throw new NotImplementedException();
         }

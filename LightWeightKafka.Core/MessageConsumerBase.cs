@@ -17,7 +17,7 @@ namespace SqlBus.Core
     /// Heartbeat (every 5s) updates the consumer heartbeat store; stale instances (>15s) trigger rebalance.
     /// Subclasses provide the storage-specific implementations of polling, committing, and heartbeating.
     /// </summary>
-    public abstract class MessageConsumerBase : IMessageConsumer
+    public abstract class MessageConsumerBase<TKey, TValue> : IMessageConsumer<TKey, TValue>
     {
         private const int HeartbeatIntervalMs = 5_000;
         protected const int HeartbeatTimeoutSeconds = 15;
@@ -29,7 +29,7 @@ namespace SqlBus.Core
         protected readonly string ConsumerGroup;
         private readonly ILogger _logger;
 
-        private readonly Channel<ConsumeResult<string>> _buffer;
+        private readonly Channel<ConsumeResult<TKey, TValue>> _buffer;
         private readonly HashSet<string> _subscribedTopics = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         // topic → set of owned partition IDs
@@ -53,7 +53,7 @@ namespace SqlBus.Core
         {
             ConsumerGroup = consumerGroup;
             _logger = logger;
-            _buffer = Channel.CreateBounded<ConsumeResult<string>>(new BoundedChannelOptions(BufferCapacity)
+            _buffer = Channel.CreateBounded<ConsumeResult<TKey, TValue>>(new BoundedChannelOptions(BufferCapacity)
             {
                 FullMode = BoundedChannelFullMode.Wait,
                 SingleWriter = true,
@@ -81,7 +81,7 @@ namespace SqlBus.Core
             _ = DeleteHeartbeatAsync(topicName, CancellationToken.None);
         }
 
-        public Task<ConsumeResult<string>?> ConsumeAsync(CancellationToken cancellationToken = default)
+        public Task<ConsumeResult<TKey, TValue>?> ConsumeAsync(CancellationToken cancellationToken = default)
         {
             _buffer.Reader.TryRead(out var result);
             return Task.FromResult(result);
@@ -130,7 +130,7 @@ namespace SqlBus.Core
         /// Implementations should use a single batched query (e.g. <c>SELECT TOP @maxCount …</c>) rather than
         /// issuing one round-trip per message.
         /// </summary>
-        protected abstract Task<IReadOnlyList<ConsumeResult<string>>> PollBatchAsync(
+        protected abstract Task<IReadOnlyList<ConsumeResult<TKey, TValue>>> PollBatchAsync(
             string topicName, int partitionId, long position, int maxCount, CancellationToken cancellationToken);
 
         /// <summary>Returns the total number of partitions for the given topic (creates the topic if needed).</summary>

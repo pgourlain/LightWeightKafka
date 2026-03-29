@@ -8,6 +8,6 @@ namespace LightWeightKafka.Core.Abstractions
 {
     public interface IConsumerBuilder
     {
-        IMessageConsumer CreateConsumer(ConsumerConfig consumerConfig);
+        IMessageConsumer<TKey, TValue> CreateConsumer<TKey, TValue>(ConsumerConfig consumerConfig);
     }
 }

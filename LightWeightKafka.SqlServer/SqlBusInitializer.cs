@@ -26,8 +26,8 @@ BEGIN
         Id          BIGINT IDENTITY(1,1) NOT NULL,
         TopicName   NVARCHAR(256)        NOT NULL,
         PartitionId INT                  NOT NULL,
-        Key         NVARCHAR(512)        NULL,
-        Value       NVARCHAR(MAX)        NOT NULL,
+        Key         VARBINARY(512)       NULL,
+        Value       VARBINARY(MAX)       NOT NULL,
         CreatedAt   DATETIME2            NOT NULL,
         CONSTRAINT PK_SqlBus_Messages PRIMARY KEY CLUSTERED (Id)
     );

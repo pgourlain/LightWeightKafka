@@ -1,12 +1,14 @@
+using LightWeightKafka.Core;
+using Microsoft.Data.SqlClient;
+using Microsoft.Extensions.Logging;
+using SqlBus.Core;
+using SqlBus.Core.Abstractions;
+using SqlBus.Core.Models;
 using System;
 using System.Collections.Generic;
 using System.Data;
 using System.Threading;
 using System.Threading.Tasks;
-using Microsoft.Data.SqlClient;
-using Microsoft.Extensions.Logging;
-using SqlBus.Core;
-using SqlBus.Core.Models;
 
 namespace SqlBus.SqlServer
 {
@@ -14,13 +16,13 @@ namespace SqlBus.SqlServer
     /// SQL Server-backed consumer with cooperative partition rebalancing.
     /// Delivery guarantee: at-least-once (commit after processing).
     /// </summary>
-    public sealed class SqlMessageConsumer : MessageConsumerBase
+    public sealed class SqlMessageConsumer<TKey, TValue> : MessageConsumerBase<TKey, TValue>
     {
         private readonly SqlBusOptions _options;
         private readonly TopicRegistry _topicRegistry;
 
         public SqlMessageConsumer(SqlBusOptions options, TopicRegistry topicRegistry,
-            string consumerGroup, ILogger<SqlMessageConsumer>? logger = null)
+            string consumerGroup, ILogger<IMessageConsumer>? logger = null)
             : base(consumerGroup, (ILogger?)logger ?? Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance)
         {
             _options = options;
@@ -61,7 +63,7 @@ WHEN NOT MATCHED THEN
 
         // ── Abstract overrides ───────────────────────────────────────────────────
 
-        protected override async Task<IReadOnlyList<ConsumeResult<string>>> PollBatchAsync(
+        protected override async Task<IReadOnlyList<ConsumeResult<TKey, TValue>>> PollBatchAsync(
             string topicName, int partitionId, long position, int maxCount, CancellationToken cancellationToken)
         {
             const string sql = @"
@@ -82,24 +84,28 @@ ORDER BY Id ASC;";
                 cmd.Parameters.Add(new SqlParameter("@PartitionId", SqlDbType.Int)            { Value = partitionId });
                 cmd.Parameters.Add(new SqlParameter("@Position",    SqlDbType.BigInt)         { Value = position });
 
-                var results = new List<ConsumeResult<string>>();
+                var results = new List<ConsumeResult<TKey, TValue>>();
                 using var reader = await cmd.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
                 while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
                 {
-                    results.Add(new ConsumeResult<string>
+
+                    byte[]? keyAsBytes = reader.IsDBNull(3) ? null : (byte[])reader[3];
+                    byte[]? valueAsBytes = reader.IsDBNull(4) ? null: (byte[])reader[4];
+
+                    results.Add(new ConsumeResult<TKey, TValue>
                     {
                         Offset      = reader.GetInt64(0),
                         TopicName   = reader.GetString(1),
                         PartitionId = reader.GetInt32(2),
-                        Key         = reader.IsDBNull(3) ? null : reader.GetString(3),
-                        Value       = reader.GetString(4)
+                        Key         = MessageHelper.Deserialize<TKey>(keyAsBytes),
+                        Value       = MessageHelper.Deserialize<TValue>(valueAsBytes)
                     });
                 }
                 return results;
             }
             catch (SqlException) when (!cancellationToken.IsCancellationRequested)
             {
-                return Array.Empty<ConsumeResult<string>>();
+                return Array.Empty<ConsumeResult<TKey, TValue>>();
             }
         }
 

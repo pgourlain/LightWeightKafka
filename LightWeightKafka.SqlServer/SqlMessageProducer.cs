@@ -85,8 +85,8 @@ VALUES (@TopicName, @PartitionId, @Key, @Value, SYSUTCDATETIME());";
             using var cmd = new SqlCommand(sql, conn, tx);
             cmd.Parameters.Add(new SqlParameter("@TopicName", SqlDbType.NVarChar, 256) { Value = topicName });
             cmd.Parameters.Add(new SqlParameter("@PartitionId", SqlDbType.Int) { Value = partitionId });
-            cmd.Parameters.Add(new SqlParameter("@Key", SqlDbType.NVarChar, 512) { Value = (object?)key ?? DBNull.Value });
-            cmd.Parameters.Add(new SqlParameter("@Value", SqlDbType.NVarChar, -1) { Value = value });
+            cmd.Parameters.Add(new SqlParameter("@Key", SqlDbType.VarBinary, 512) { Value = (object?)key ?? DBNull.Value });
+            cmd.Parameters.Add(new SqlParameter("@Value", SqlDbType.VarBinary, -1) { Value = value });
             await cmd.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
         }
 
