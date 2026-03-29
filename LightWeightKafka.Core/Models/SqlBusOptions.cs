@@ -22,23 +22,5 @@ namespace SqlBus.Core.Models
         {
             TopicConfigurators[topicName] = configure;
         }
-
-        public void AssignAllPartitions(string consumerGroup, string topicName)
-        {
-            PartitionAssignments[MakeKey(consumerGroup, topicName)] = Array.Empty<int>();
-        }
-
-        public void AssignPartitions(string consumerGroup, string topicName, params int[] partitions)
-        {
-            PartitionAssignments[MakeKey(consumerGroup, topicName)] = partitions;
-        }
-
-        internal bool TryGetAssignment(string consumerGroup, string topicName, out int[] partitions)
-        {
-            return PartitionAssignments.TryGetValue(MakeKey(consumerGroup, topicName), out partitions);
-        }
-
-        private static string MakeKey(string consumerGroup, string topicName)
-            => consumerGroup + "\0" + topicName;
     }
 }

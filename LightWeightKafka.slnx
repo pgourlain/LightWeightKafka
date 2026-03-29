@@ -1,4 +1,10 @@
 <Solution>
+  <Folder Name="/Samples/">
+    <Project Path="Samples/Sample1/Sample1.csproj" Id="a824dcbe-8426-49e5-b872-add27506a3fa" />
+  </Folder>
+  <Folder Name="/Solution Items/">
+    <File Path="CLAUDE.md" />
+  </Folder>
   <Project Path="LightWeightKafka.Core/LightWeightKafka.Core.csproj" />
   <Project Path="LightWeightKafka.SqlServer/LightWeightKafka.SqlServer.csproj" />
   <Project Path="tests/LightWeightKafka.Core.Tests/LightWeightKafka.Core.Tests.csproj" />

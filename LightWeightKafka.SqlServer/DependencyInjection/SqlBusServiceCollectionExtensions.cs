@@ -1,4 +1,6 @@
 using System;
+using LightWeightKafka.Core.Abstractions;
+using LightWeightKafka.SqlServer;
 using Microsoft.Extensions.DependencyInjection;
 using SqlBus.Core.Abstractions;
 using SqlBus.Core.Models;
@@ -19,8 +21,9 @@ namespace SqlBus.SqlServer.DependencyInjection
 
             services.AddSingleton(options);
             services.AddSingleton<TopicRegistry>();
-            services.AddSingleton<IMessageProducer, SqlMessageProducer>();
-            services.AddSingleton<IPartitionAssigner, StaticPartitionAssigner>();
+            services.AddSingleton<IConsumerBuilder, SqlConsumerBuilder>();
+
+            services.AddSingleton<IProducerBuilder, SqlProducerBuilder>();
 
             if (options.Ttl.Enabled)
                 services.AddHostedService<LightWeightKafkaTtlService>();

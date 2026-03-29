@@ -25,10 +25,10 @@ namespace LightWeightKafka.Core.Tests.Unit
         [Fact]
         public void Resolve_NullKey_UsesRoundRobin()
         {
-            Assert.Equal(0, PartitionHelper.Resolve(null, 4, roundRobinCounter: 0));
-            Assert.Equal(1, PartitionHelper.Resolve(null, 4, roundRobinCounter: 1));
-            Assert.Equal(3, PartitionHelper.Resolve(null, 4, roundRobinCounter: 3));
-            Assert.Equal(0, PartitionHelper.Resolve(null, 4, roundRobinCounter: 4)); // wraps
+            Assert.Equal(0, PartitionHelper.Resolve((string?)null, 4, roundRobinCounter: 0));
+            Assert.Equal(1, PartitionHelper.Resolve((string?)null, 4, roundRobinCounter: 1));
+            Assert.Equal(3, PartitionHelper.Resolve((string?)null, 4, roundRobinCounter: 3));
+            Assert.Equal(0, PartitionHelper.Resolve((string?)null, 4, roundRobinCounter: 4)); // wraps
         }
 
         [Fact]
