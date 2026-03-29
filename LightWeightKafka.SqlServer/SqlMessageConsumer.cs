@@ -31,6 +31,12 @@ namespace SqlBus.SqlServer
 
         // ── IMessageConsumer.CommitAsync ─────────────────────────────────────────
 
+        public override Task CommitAsync(ConsumeResult<TKey, TValue> cr, CancellationToken cancellationToken = default)
+        {
+            return CommitAsync(cr.TopicName, cr.PartitionId, cr.Offset, cancellationToken);
+        }
+
+
         public override async Task CommitAsync(string topicName, int partitionId, long offset,
             CancellationToken cancellationToken = default)
         {
@@ -67,7 +73,7 @@ WHEN NOT MATCHED THEN
             string topicName, int partitionId, long position, int maxCount, CancellationToken cancellationToken)
         {
             const string sql = @"
-SELECT TOP (@MaxCount) Id, TopicName, PartitionId, Key, Value
+SELECT TOP (@MaxCount) Id, TopicName, PartitionId, [Key], Value
 FROM SqlBus_Messages WITH (NOLOCK)
 WHERE TopicName   = @TopicName
   AND PartitionId = @PartitionId

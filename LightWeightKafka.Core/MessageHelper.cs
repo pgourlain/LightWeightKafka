@@ -37,7 +37,12 @@ namespace LightWeightKafka.Core
         public static TValue? Deserialize<TValue>(byte[]? bytes)
         {
             if (bytes == null) return default(TValue);
+            if (typeof(TValue) == typeof(byte[])) return (TValue)(object)bytes;
             var str = Encoding.UTF8.GetString(bytes);
+            if (typeof(TValue) == typeof(string))
+            {
+                return (TValue)(object)str;
+            }
             return JsonSerializer.Deserialize<TValue>(str);
         }
 

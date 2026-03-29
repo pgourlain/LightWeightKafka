@@ -48,6 +48,7 @@ namespace SqlBus.Core
         private bool _disposed;
         // 0 = idle, 1 = running. Prevents overlapping heartbeat invocations when one takes longer than the interval.
         private int _heartbeatRunning;
+        private bool disposedValue;
 
         protected MessageConsumerBase(string consumerGroup, ILogger logger)
         {
@@ -81,11 +82,31 @@ namespace SqlBus.Core
             _ = DeleteHeartbeatAsync(topicName, CancellationToken.None);
         }
 
-        public Task<ConsumeResult<TKey, TValue>?> ConsumeAsync(CancellationToken cancellationToken = default)
+        public async Task<ConsumeResult<TKey, TValue>?> ConsumeAsync(CancellationToken cancellationToken = default)
         {
-            _buffer.Reader.TryRead(out var result);
-            return Task.FromResult(result);
+            var result = await _buffer.Reader.ReadAsync(cancellationToken).ConfigureAwait(false);
+            return result;
         }
+        
+        public async Task<ConsumeResult<TKey, TValue>?> ConsumeAsync(int timeoutMs, CancellationToken cancellationToken = default)
+        {
+            // Avoid CreateLinkedTokenSource when there is no external cancellable token —
+            // saves one CancellationTokenRegistration allocation per call.
+            using var cts = cancellationToken.CanBeCanceled
+                ? CancellationTokenSource.CreateLinkedTokenSource(cancellationToken)
+                : new CancellationTokenSource();
+            cts.CancelAfter(timeoutMs);
+            try
+            {
+                return await _buffer.Reader.ReadAsync(cts.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+            {
+                // Timeout elapsed — no message arrived within timeoutMs.
+                return null;
+            }
+        }
+        public abstract Task CommitAsync(ConsumeResult<TKey, TValue> cr, CancellationToken cancellationToken = default);
 
         public abstract Task CommitAsync(string topicName, int partitionId, long offset,
             CancellationToken cancellationToken = default);
@@ -284,5 +305,34 @@ namespace SqlBus.Core
 
         private static string PositionKey(string topicName, int partitionId)
             => topicName + "\0" + partitionId;
+
+        protected virtual void Dispose(bool disposing)
+        {
+            if (!disposedValue)
+            {
+                if (disposing)
+                {
+                    // TODO: dispose managed state (managed objects)
+                }
+
+                // TODO: free unmanaged resources (unmanaged objects) and override finalizer
+                // TODO: set large fields to null
+                disposedValue = true;
+            }
+        }
+
+        // // TODO: override finalizer only if 'Dispose(bool disposing)' has code to free unmanaged resources
+        // ~MessageConsumerBase()
+        // {
+        //     // Do not change this code. Put cleanup code in 'Dispose(bool disposing)' method
+        //     Dispose(disposing: false);
+        // }
+
+        public void Dispose()
+        {
+            // Do not change this code. Put cleanup code in 'Dispose(bool disposing)' method
+            Dispose(disposing: true);
+            GC.SuppressFinalize(this);
+        }
     }
 }

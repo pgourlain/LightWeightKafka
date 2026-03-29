@@ -26,7 +26,7 @@ BEGIN
         Id          BIGINT IDENTITY(1,1) NOT NULL,
         TopicName   NVARCHAR(256)        NOT NULL,
         PartitionId INT                  NOT NULL,
-        Key         VARBINARY(512)       NULL,
+        [Key]       VARBINARY(512)       NULL,
         Value       VARBINARY(MAX)       NOT NULL,
         CreatedAt   DATETIME2            NOT NULL,
         CONSTRAINT PK_SqlBus_Messages PRIMARY KEY CLUSTERED (Id)
@@ -36,8 +36,8 @@ BEGIN
         ON SqlBus_Messages (TopicName, PartitionId, Id ASC);
 
     CREATE INDEX IX_SqlBus_Messages_Topic_Key
-        ON SqlBus_Messages (TopicName, Key)
-        WHERE Key IS NOT NULL;
+        ON SqlBus_Messages (TopicName, [Key])
+        WHERE [Key] IS NOT NULL;
 END;
 
 IF OBJECT_ID(N'SqlBus_ConsumerOffsets', N'U') IS NULL

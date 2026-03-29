@@ -79,7 +79,7 @@ namespace SqlBus.SqlServer
             CancellationToken cancellationToken)
         {
             const string sql = @"
-INSERT INTO SqlBus_Messages (TopicName, PartitionId, Key, Value, CreatedAt)
+INSERT INTO SqlBus_Messages (TopicName, PartitionId, [Key], Value, CreatedAt)
 VALUES (@TopicName, @PartitionId, @Key, @Value, SYSUTCDATETIME());";
 
             using var cmd = new SqlCommand(sql, conn, tx);

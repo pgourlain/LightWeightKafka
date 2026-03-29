@@ -13,7 +13,7 @@ internal class ProducerService : BackgroundService
         this.producerBuilder = producerBuilder;
         this.configuration = configuration;
     }
-    protected override Task ExecuteAsync(CancellationToken stoppingToken)
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         ProducerConfig config = new ProducerConfig
         {
@@ -21,13 +21,19 @@ internal class ProducerService : BackgroundService
             // Optional configuration properties can be set here
         };
 
-        using var producer = producerBuilder.CreateProducer<byte[], byte[]>(config);
-
+        using var producer = producerBuilder.CreateProducer<string, string>(config);
+        int count = 0;
         while (!stoppingToken.IsCancellationRequested)
         {
             // Simulate producing messages
+            await producer.ProduceAsync(new SqlBus.Core.Models.Message<string, string> {
+                Key = Guid.NewGuid().ToString(),
+                TopicName = "orders",
+                Value = $"coucou_{count}"
+            });
+            count++;
+            await Task.Delay(5000);
         }
 
-        return Task.CompletedTask;
     }
 }
