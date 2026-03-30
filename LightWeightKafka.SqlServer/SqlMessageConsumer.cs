@@ -199,6 +199,26 @@ WHERE ConsumerGroup = @ConsumerGroup
             catch (Exception) { /* best-effort on dispose */ }
         }
 
+        protected override async Task<long> GetCommittedOffsetAsync(string topicName, int partitionId,
+            CancellationToken cancellationToken)
+        {
+            const string sql = @"
+SELECT Position
+FROM SqlBus_ConsumerOffsets
+WHERE ConsumerGroup = @ConsumerGroup
+  AND TopicName     = @TopicName
+  AND PartitionId   = @PartitionId;";
+
+            using var conn = new SqlConnection(_options.ConnectionString);
+            await conn.OpenAsync(cancellationToken).ConfigureAwait(false);
+            using var cmd = new SqlCommand(sql, conn);
+            cmd.Parameters.Add(new SqlParameter("@ConsumerGroup", SqlDbType.NVarChar, 256) { Value = ConsumerGroup });
+            cmd.Parameters.Add(new SqlParameter("@TopicName",     SqlDbType.NVarChar, 256) { Value = topicName });
+            cmd.Parameters.Add(new SqlParameter("@PartitionId",   SqlDbType.Int)           { Value = partitionId });
+            var result = await cmd.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false);
+            return result is long offset ? offset : 0L;
+        }
+
         // ── Private helpers ──────────────────────────────────────────────────────
 
         private static List<int> ParsePartitionList(string json)

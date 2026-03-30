@@ -168,6 +168,12 @@ namespace SqlBus.Core
         /// <summary>Removes the heartbeat row for this instance and topic.</summary>
         protected abstract Task DeleteHeartbeatAsync(string topicName, CancellationToken cancellationToken);
 
+        /// <summary>
+        /// Returns the last committed offset for the given partition, or 0 if none exists.
+        /// Called once per partition when a consumer restarts, to resume from the correct position.
+        /// </summary>
+        protected abstract Task<long> GetCommittedOffsetAsync(string topicName, int partitionId, CancellationToken cancellationToken);
+
         // ── Internals ────────────────────────────────────────────────────────────
 
         private void EnsureReaderRunning()
@@ -216,6 +222,12 @@ namespace SqlBus.Core
                 {
                     if (ct.IsCancellationRequested) break;
                     long position = GetPosition(topic, partition);
+                    // -1 means the position has not been loaded from storage yet (first poll after start/rebalance).
+                    if (position < 0)
+                    {
+                        position = await GetCommittedOffsetAsync(topic, partition, ct).ConfigureAwait(false);
+                        SetPosition(topic, partition, position);
+                    }
                     var batch = await PollBatchAsync(topic, partition, position, PollBatchSize, ct).ConfigureAwait(false);
                     foreach (var result in batch)
                         {
@@ -296,6 +308,13 @@ namespace SqlBus.Core
                 if (!_ownedPartitions.TryGetValue(topicName, out var current) ||
                     !current.SetEquals(myPartitions))
                 {
+                    // Invalidate in-memory positions for newly acquired partitions so they
+                    // are reloaded from storage (avoids replaying or skipping messages after rebalance).
+                    foreach (var p in myPartitions)
+                    {
+                        if (current == null || !current.Contains(p))
+                            _positions.TryRemove(PositionKey(topicName, p), out _);
+                    }
                     _ownedPartitions[topicName] = myPartitions;
                     _logger.LogInformation(
                         "Rebalanced {ConsumerGroup}/{Topic}: owning partitions [{Partitions}]",
@@ -305,7 +324,7 @@ namespace SqlBus.Core
         }
 
         private long GetPosition(string topicName, int partitionId)
-            => _positions.TryGetValue(PositionKey(topicName, partitionId), out var pos) ? pos : 0L;
+            => _positions.TryGetValue(PositionKey(topicName, partitionId), out var pos) ? pos : -1L;
 
         private void SetPosition(string topicName, int partitionId, long offset)
             => _positions[PositionKey(topicName, partitionId)] = offset;
