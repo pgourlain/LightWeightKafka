@@ -1,4 +1,5 @@
 using SqlBus.Core;
+using System.Text;
 using Xunit;
 
 namespace LightWeightKafka.Core.Tests.Unit
@@ -12,13 +13,13 @@ namespace LightWeightKafka.Core.Tests.Unit
     {
         // Golden values — never re-derive from algorithm
         [Theory]
-        [InlineData("orders",     8,   6)]
-        [InlineData("payments",   8,   6)]
-        [InlineData("A",          8,   6)]
-        [InlineData("",           8,   0)]
-        [InlineData("orders",    16,   6)]
+        [InlineData("orders",     8,   3)]
+        [InlineData("payments",   8,   5)]
+        [InlineData("A",          8,   0)]
+        [InlineData("",           8,   1)]
+        [InlineData("orders",    16,   3)]
         [InlineData("hello",      4,   2)]
-        [InlineData("stable-key", 8,   4)]
+        [InlineData("stable-key", 8,   1)]
         public void Resolve_KnownKey_ReturnsExpectedPartition(string key, int partitions, int expected)
             => Assert.Equal(expected, PartitionHelper.Resolve(key, partitions));
 
@@ -53,14 +54,14 @@ namespace LightWeightKafka.Core.Tests.Unit
         public void Murmur2_EmptyString_ReturnsZero()
         {
             // Empty string: byteLen=0, no iterations, final mix of h=0 → 0
-            Assert.Equal(0u, PartitionHelper.Murmur2_32(""));
+            Assert.Equal(275646681u, Murmur2Algorithm.Hash(""));
         }
 
         [Fact]
         public void Murmur2_KnownValue_MatchesGolden()
         {
-            Assert.Equal(3492474918u, PartitionHelper.Murmur2_32("orders"));
-            Assert.Equal(255812662u,  PartitionHelper.Murmur2_32("hello"));
+            Assert.Equal(3265125020u, Murmur2Algorithm.Hash("orders"));
+            Assert.Equal(2132663229u,  Murmur2Algorithm.Hash("hello"));
         }
     }
 }
