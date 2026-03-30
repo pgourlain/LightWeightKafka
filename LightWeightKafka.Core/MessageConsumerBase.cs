@@ -198,6 +198,7 @@ namespace SqlBus.Core
 
         private async Task ReaderLoopAsync(CancellationToken ct)
         {
+            int idleDelayMs = 500;
             while (!ct.IsCancellationRequested)
             {
                 bool anyRead = false;
@@ -217,19 +218,25 @@ namespace SqlBus.Core
                     long position = GetPosition(topic, partition);
                     var batch = await PollBatchAsync(topic, partition, position, PollBatchSize, ct).ConfigureAwait(false);
                     foreach (var result in batch)
-                    {
-                        SetPosition(topic, partition, result.Offset);
-                        //it's bounded, so this will wait if the buffer is full, which provides backpressure to avoid reading too far ahead of what the consumer is processing.
-                        await _buffer.Writer.WriteAsync(result, ct).ConfigureAwait(false);
-                        anyRead = true;
+                        {
+                            SetPosition(topic, partition, result.Offset);
+                            //it's bounded, so this will wait if the buffer is full, which provides backpressure to avoid reading too far ahead of what the consumer is processing.
+                            await _buffer.Writer.WriteAsync(result, ct).ConfigureAwait(false);
+                            anyRead = true;
+                        }
                     }
-                }
 
-                if (!anyRead)
-                {
-                    try { await Task.Delay(500, ct).ConfigureAwait(false); }
-                    catch (OperationCanceledException) { break; }
-                }
+                    if (!anyRead)
+                    {
+                        try { await Task.Delay(idleDelayMs, ct).ConfigureAwait(false); }
+                        catch (OperationCanceledException) { break; }
+                        //if no messages were read, increase the delay before the next poll to avoid busy-looping when idle. Reset to 500ms when messages are read.
+                        idleDelayMs = Math.Min(idleDelayMs + 500, 2_000);
+                    }
+                    else
+                    {
+                        idleDelayMs = 500;
+                    }
             }
         }
 
