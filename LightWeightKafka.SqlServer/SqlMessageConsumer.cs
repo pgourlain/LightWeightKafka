@@ -65,6 +65,8 @@ WHEN NOT MATCHED THEN
             cmd.Parameters.Add(new SqlParameter("@PartitionId",   SqlDbType.Int)           { Value = partitionId });
             cmd.Parameters.Add(new SqlParameter("@Offset",        SqlDbType.BigInt)        { Value = offset });
             await cmd.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+            _logger.LogDebug("Committed offset {Offset} for {Topic}/{Partition} in group {ConsumerGroup}",
+                offset, topicName, partitionId, ConsumerGroup);
         }
 
         // ── Abstract overrides ───────────────────────────────────────────────────
@@ -109,8 +111,10 @@ ORDER BY Id ASC;";
                 }
                 return results;
             }
-            catch (SqlException) when (!cancellationToken.IsCancellationRequested)
+            catch (SqlException ex) when (!cancellationToken.IsCancellationRequested)
             {
+                _logger.LogWarning(ex, "SQL error polling {Topic}/{Partition} in group {ConsumerGroup}/{InstanceId} — returning empty batch",
+                    topicName, partitionId, ConsumerGroup, InstanceId);
                 return Array.Empty<ConsumeResult<TKey, TValue>>();
             }
         }

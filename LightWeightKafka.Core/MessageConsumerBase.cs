@@ -27,7 +27,8 @@ namespace SqlBus.Core
 
         protected readonly string InstanceId = Guid.NewGuid().ToString("N");
         protected readonly string ConsumerGroup;
-        private readonly ILogger _logger;
+        protected readonly ILogger _logger;
+        protected readonly bool _debugEnabled;
 
         private readonly Channel<ConsumeResult<TKey, TValue>> _buffer;
         private readonly HashSet<string> _subscribedTopics = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -42,6 +43,10 @@ namespace SqlBus.Core
         // Pre-allocated list reused every ReaderLoopAsync iteration to avoid per-iteration heap allocation.
         private readonly List<(string topic, int partition)> _pollPairs = new List<(string, int)>(32);
 
+        // topic → set of instanceIds seen on last heartbeat tick; used to detect join/leave events.
+        private readonly ConcurrentDictionary<string, HashSet<string>> _lastKnownInstances
+            = new ConcurrentDictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
+
         private CancellationTokenSource? _readerCts;
         private Task? _readerTask;
         private Timer? _heartbeatTimer;
@@ -54,8 +59,8 @@ namespace SqlBus.Core
         {
             ConsumerGroup = consumerGroup;
             _logger = logger;
-            _buffer = Channel.CreateBounded<ConsumeResult<TKey, TValue>>(new BoundedChannelOptions(BufferCapacity)
-            {
+            _debugEnabled = _logger.IsEnabled(LogLevel.Debug);
+            _buffer = Channel.CreateBounded<ConsumeResult<TKey, TValue>>(new BoundedChannelOptions(BufferCapacity) {
                 FullMode = BoundedChannelFullMode.Wait,
                 SingleWriter = true,
                 SingleReader = false
@@ -66,6 +71,9 @@ namespace SqlBus.Core
         {
             lock (_subscribedTopics)
                 _subscribedTopics.Add(topicName);
+
+            _logger.LogInformation("Consumer {InstanceId} subscribed to {Topic} in group {ConsumerGroup}",
+                InstanceId, topicName, ConsumerGroup);
 
             EnsureReaderRunning();
             EnsureHeartbeatRunning();
@@ -79,6 +87,9 @@ namespace SqlBus.Core
             lock (_ownedPartitions)
                 _ownedPartitions.Remove(topicName);
 
+            _logger.LogInformation("Consumer {InstanceId} unsubscribed from {Topic} in group {ConsumerGroup}",
+                InstanceId, topicName, ConsumerGroup);
+
             _ = DeleteHeartbeatAsync(topicName, CancellationToken.None);
         }
 
@@ -87,7 +98,7 @@ namespace SqlBus.Core
             var result = await _buffer.Reader.ReadAsync(cancellationToken).ConfigureAwait(false);
             return result;
         }
-        
+
         public async Task<ConsumeResult<TKey, TValue>?> ConsumeAsync(int timeoutMs, CancellationToken cancellationToken = default)
         {
             // Avoid CreateLinkedTokenSource when there is no external cancellable token —
@@ -115,6 +126,9 @@ namespace SqlBus.Core
         {
             if (_disposed) return;
             _disposed = true;
+
+            _logger.LogInformation("Consumer {InstanceId} in group {ConsumerGroup} disposing — releasing partitions",
+                InstanceId, ConsumerGroup);
 
             _heartbeatTimer?.Dispose();
 
@@ -188,9 +202,12 @@ namespace SqlBus.Core
         private void EnsureHeartbeatRunning()
         {
             if (_heartbeatTimer != null) return;
+            if (_debugEnabled)
+            {
+                _logger.LogDebug("Starting Heartbeat loop for {InstanceId} in group {ConsumerGroup}", InstanceId, ConsumerGroup);
+            }
             _heartbeatTimer = new Timer(
-                _ =>
-                {
+                _ => {
                     // Guard: skip this tick if the previous invocation is still running.
                     if (Interlocked.CompareExchange(ref _heartbeatRunning, 1, 0) != 0) return;
                     _ = SendHeartbeatsAsync(CancellationToken.None)
@@ -204,6 +221,10 @@ namespace SqlBus.Core
 
         private async Task ReaderLoopAsync(CancellationToken ct)
         {
+            if (_debugEnabled)
+            {
+                _logger.LogDebug("Starting ReaderLoop for {InstanceId} in group {ConsumerGroup}", InstanceId, ConsumerGroup);
+            }
             int idleDelayMs = 500;
             while (!ct.IsCancellationRequested)
             {
@@ -227,28 +248,39 @@ namespace SqlBus.Core
                     {
                         position = await GetCommittedOffsetAsync(topic, partition, ct).ConfigureAwait(false);
                         SetPosition(topic, partition, position);
-                    }
-                    var batch = await PollBatchAsync(topic, partition, position, PollBatchSize, ct).ConfigureAwait(false);
-                    foreach (var result in batch)
+                        if (_debugEnabled)
                         {
-                            SetPosition(topic, partition, result.Offset);
-                            //it's bounded, so this will wait if the buffer is full, which provides backpressure to avoid reading too far ahead of what the consumer is processing.
-                            await _buffer.Writer.WriteAsync(result, ct).ConfigureAwait(false);
-                            anyRead = true;
+                            _logger.LogDebug("Loaded committed offset {Offset} for {Topic}/{Partition} in group {ConsumerGroup}/{InstanceId}",
+                                position, topic, partition, ConsumerGroup, InstanceId);
                         }
                     }
+                    var batch = await PollBatchAsync(topic, partition, position, PollBatchSize, ct).ConfigureAwait(false);
+                    if (_debugEnabled && batch.Count > 0)
+                        _logger.LogDebug("Polled {Count} message(s) from {Topic}/{Partition} (position {Position}) in group {ConsumerGroup}/{InstanceId}",
+                            batch.Count, topic, partition, position, ConsumerGroup, InstanceId);
+                    foreach (var result in batch)
+                    {
+                        SetPosition(topic, partition, result.Offset);
+                        //it's bounded, so this will wait if the buffer is full, which provides backpressure to avoid reading too far ahead of what the consumer is processing.
+                        await _buffer.Writer.WriteAsync(result, ct).ConfigureAwait(false);
+                        anyRead = true;
+                    }
+                }
 
-                    if (!anyRead)
-                    {
-                        try { await Task.Delay(idleDelayMs, ct).ConfigureAwait(false); }
-                        catch (OperationCanceledException) { break; }
-                        //if no messages were read, increase the delay before the next poll to avoid busy-looping when idle. Reset to 500ms when messages are read.
-                        idleDelayMs = Math.Min(idleDelayMs + 500, 2_000);
-                    }
-                    else
-                    {
-                        idleDelayMs = 500;
-                    }
+                if (!anyRead)
+                {
+                    try { await Task.Delay(idleDelayMs, ct).ConfigureAwait(false); }
+                    catch (OperationCanceledException) { break; }
+                    //if no messages were read, increase the delay before the next poll to avoid busy-looping when idle. Reset to 500ms when messages are read.
+                    int newDelay = Math.Min(idleDelayMs + 500, 2_000);
+                    if (_debugEnabled && newDelay != idleDelayMs)
+                        _logger.LogDebug("No messages on any partition — backing off {DelayMs}ms", newDelay);
+                    idleDelayMs = newDelay;
+                }
+                else
+                {
+                    idleDelayMs = 500;
+                }
             }
         }
 
@@ -275,6 +307,11 @@ namespace SqlBus.Core
                             : new List<int>();
                     }
                     await UpsertHeartbeatAsync(topic, ownedList, cancellationToken).ConfigureAwait(false);
+                    if (_debugEnabled)
+                    {
+                        _logger.LogDebug("Heartbeat sent for {Topic} in group {ConsumerGroup}/{InstanceId} with partitions [{Partitions}]",
+                            topic, ConsumerGroup, InstanceId, string.Join(",", ownedList));
+                    }
                 }
                 catch (Exception ex) when (!(ex is OperationCanceledException))
                 {
@@ -289,6 +326,29 @@ namespace SqlBus.Core
 
             if (!allInstances.ContainsKey(InstanceId))
                 allInstances[InstanceId] = new List<int>();
+
+            // Detect join/leave events by diffing against the last known instance set.
+            var currentIds = new HashSet<string>(allInstances.Keys, StringComparer.Ordinal);
+            var previousIds = _lastKnownInstances.GetOrAdd(topicName, _ => new HashSet<string>(StringComparer.Ordinal));
+            lock (previousIds)
+            {
+                foreach (var id in currentIds)
+                {
+                    if (!previousIds.Contains(id))
+                        _logger.LogInformation(
+                            "Instance {NewInstanceId} joined group {ConsumerGroup}/{Topic}. Group now has {Count} member(s): [{Members}]",
+                            id, ConsumerGroup, topicName, currentIds.Count, string.Join(",", currentIds.OrderBy(x => x)));
+                }
+                foreach (var id in previousIds)
+                {
+                    if (!currentIds.Contains(id))
+                        _logger.LogInformation(
+                            "Instance {GoneInstanceId} left/timed out from group {ConsumerGroup}/{Topic}",
+                            id, ConsumerGroup, topicName);
+                }
+                previousIds.Clear();
+                foreach (var id in currentIds) previousIds.Add(id);
+            }
 
             int totalPartitions = await GetPartitionCountAsync(topicName, cancellationToken).ConfigureAwait(false);
 
@@ -308,6 +368,9 @@ namespace SqlBus.Core
                 if (!_ownedPartitions.TryGetValue(topicName, out var current) ||
                     !current.SetEquals(myPartitions))
                 {
+                    var gained = string.Join(",", myPartitions.Where(p => current == null || !current.Contains(p)).OrderBy(x => x));
+                    var lost = string.Join(",", (current ?? new HashSet<int>()).Where(p => !myPartitions.Contains(p)).OrderBy(x => x));
+
                     // Invalidate in-memory positions for newly acquired partitions so they
                     // are reloaded from storage (avoids replaying or skipping messages after rebalance).
                     foreach (var p in myPartitions)
@@ -317,8 +380,20 @@ namespace SqlBus.Core
                     }
                     _ownedPartitions[topicName] = myPartitions;
                     _logger.LogInformation(
-                        "Rebalanced {ConsumerGroup}/{Topic}: owning partitions [{Partitions}]",
-                        ConsumerGroup, topicName, string.Join(",", myPartitions.OrderBy(x => x)));
+                        "Rebalanced {ConsumerGroup}/{Topic} on {InstanceId}: +[{Gained}] -[{Lost}] → owning [{Partitions}]",
+                        ConsumerGroup, topicName, InstanceId, gained, lost,
+                        string.Join(",", myPartitions.OrderBy(x => x)));
+
+                    // Print a full group assignment snapshot so every consumer can see who owns what.
+                    var groupSnapshot = string.Join(" | ", sortedInstances.Select(id => {
+                        IEnumerable<int> parts = id == InstanceId
+                            ? myPartitions.OrderBy(p => p)
+                            : (allInstances.TryGetValue(id, out var known) ? (IEnumerable<int>)known.OrderBy(p => p) : Enumerable.Empty<int>());
+                        return $"{id.Substring(0, 8)}→[{string.Join(",", parts)}]";
+                    }));
+                    _logger.LogInformation(
+                        "Group assignment {ConsumerGroup}/{Topic} ({MemberCount} member(s)): {GroupSnapshot}",
+                        ConsumerGroup, topicName, sortedInstances.Count, groupSnapshot);
                 }
             }
         }
