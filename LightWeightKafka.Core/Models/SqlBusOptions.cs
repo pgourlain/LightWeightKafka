@@ -13,11 +13,6 @@ namespace SqlBus.Core.Models
         internal Dictionary<string, Action<TopicConfig>> TopicConfigurators { get; } =
             new Dictionary<string, Action<TopicConfig>>(StringComparer.OrdinalIgnoreCase);
 
-        // Static partition assignments: key = (consumerGroup, topicName), value = partition list
-        // Empty array means "all partitions"
-        internal Dictionary<string, int[]> PartitionAssignments { get; } =
-            new Dictionary<string, int[]>(StringComparer.OrdinalIgnoreCase);
-
         public void ConfigureTopic(string topicName, Action<TopicConfig> configure)
         {
             TopicConfigurators[topicName] = configure;
