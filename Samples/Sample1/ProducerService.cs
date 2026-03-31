@@ -22,16 +22,15 @@ internal class ProducerService : BackgroundService
         };
 
         using var producer = producerBuilder.CreateProducer<string, string>(config);
-        int count = 0;
         while (!stoppingToken.IsCancellationRequested)
         {
+            var time = DateTime.Now.ToString("HHmmss");
             // Simulate producing messages
             await producer.ProduceAsync(new SqlBus.Core.Models.Message<string, string> {
                 Key = Guid.NewGuid().ToString(),
                 TopicName = "orders",
-                Value = $"coucou_{count}"
+                Value = $"coucou_{time}"
             });
-            count++;
             await Task.Delay(5000);
         }
 

@@ -5,7 +5,6 @@ using SqlBus.SqlServer;
 using SqlBus.SqlServer.DependencyInjection;
 
 
-
 var builder = Host.CreateApplicationBuilder(args);
 
 var cnx = builder.Configuration["KaffaCluster:BootstrapServers"]!;
@@ -17,12 +16,13 @@ builder.Services.AddLightWeightKafkaSql(options =>
     options.ConnectionString = cnx;
     options.DefaultPartitions = 8;           // applied to new topics with no explicit config
 
-    // Per-topic overrides — only effective on first topic creation
-    options.ConfigureTopic("orders", t =>
-    {
-        t.PartitionCount = 16;
-        t.RetentionDays = 30;
-    });
+    //un comment to create topic
+    //// Per-topic overrides — only effective on first topic creation
+    //options.ConfigureTopic("orders", t =>
+    //{
+    //    t.PartitionCount = 16;
+    //    t.RetentionDays = 30;
+    //});
 
     // Topics not listed here inherit DefaultPartitions and Ttl.MaxAge
     // Global TTL fallback
